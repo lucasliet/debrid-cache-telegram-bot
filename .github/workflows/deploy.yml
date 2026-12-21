@@ -1,61 +1,52 @@
-name: CI/CD
+name: Deploy
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify (lint, types, tests, bundle)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - name: Lint and check formatting
-        run: npm run lint
-
-      - name: Check types
-        run: npm run typecheck
-
-      - name: Run tests
-        run: npm test
-
-      - name: Bundle worker
-        run: npm run build
-
   deploy:
     name: Deploy to Cloudflare Workers
-    needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     concurrency:
       group: deploy-production
       cancel-in-progress: false
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Check if the validated commit is still the tip of main
+        id: freshness
+        run: |
+          REMOTE_SHA=$(git ls-remote origin refs/heads/main | cut -f1)
+          echo "Validated commit: ${{ github.event.workflow_run.head_sha }}"
+          echo "Current main tip: $REMOTE_SHA"
+          echo "is_current=$([[ "$REMOTE_SHA" == "${{ github.event.workflow_run.head_sha }}" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
+        if: steps.freshness.outputs.is_current == 'true'
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
+        if: steps.freshness.outputs.is_current == 'true'
 
       - name: Deploy worker
+        if: steps.freshness.outputs.is_current == 'true'
         run: npm run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
