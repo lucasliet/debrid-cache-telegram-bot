@@ -1,6 +1,7 @@
 import { Api } from 'grammy';
 import { commandMenu } from '@/bot/commands.ts';
 import type { AppConfig } from '@/config/environment.ts';
+import { enabledProviders } from '@/providers/model.ts';
 import { deriveWebhookSecret } from '@/telegram/webhookSecret.ts';
 
 /**
@@ -16,6 +17,6 @@ export async function registerWebhook(config: AppConfig, api: Api = new Api(conf
 		// callback_query carries the taps on the pagination buttons of the listings
 		allowed_updates: ['message', 'callback_query'],
 	});
-	await api.setMyCommands(commandMenu());
+	await api.setMyCommands(commandMenu(enabledProviders(config)));
 	console.log(`[WEBHOOK] Registered ${config.webhookUrl}`);
 }

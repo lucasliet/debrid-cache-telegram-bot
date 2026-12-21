@@ -8,6 +8,9 @@ import { UserFacingError } from '@/util/UserFacingError.ts';
 /** Where a torrent comes from; kept so it can be added again, once per file. */
 export type TorrentSource = { readonly kind: 'magnet'; readonly magnet: string } | { readonly kind: 'file'; readonly bytes: ArrayBuffer };
 
+/** Extracts a magnet URI anywhere inside a user message. */
+export const MAGNET_PATTERN = /magnet:\?[^\s]+/i;
+
 export interface FileFailure {
 	readonly file: TorrentFile;
 	readonly error: unknown;
