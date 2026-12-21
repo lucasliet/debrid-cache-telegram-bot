@@ -70,9 +70,14 @@ function splitOversized(block: string, limit: number): string[] {
 /**
  * Reply with a single HTML message.
  * @param keyboard - Buttons attached to the message
+ * @param replyToMessageId - Optional message to thread this reply under (kept in `reply_to_message` for callbacks)
  */
-export async function replyHtml(ctx: Context, html: string, keyboard?: InlineKeyboard): Promise<void> {
-	await ctx.reply(html, { ...HTML_OPTIONS, reply_markup: keyboard });
+export async function replyHtml(ctx: Context, html: string, keyboard?: InlineKeyboard, replyToMessageId?: number): Promise<void> {
+	await ctx.reply(html, {
+		...HTML_OPTIONS,
+		reply_markup: keyboard,
+		reply_parameters: replyToMessageId === undefined ? undefined : { message_id: replyToMessageId },
+	});
 }
 
 /**
@@ -108,4 +113,13 @@ export async function editHtml(ctx: Context, chatId: number, messageId: number, 
 export function describeError(error: unknown): string {
 	if (error instanceof RealDebridError || error instanceof UserFacingError) return error.message;
 	return 'erro inesperado, tente novamente mais tarde';
+}
+
+/** Answer a callback query without letting a Telegram hiccup abort the underlying work. */
+export async function answerSilently(ctx: Context, text?: string, showAlert = false): Promise<void> {
+	try {
+		await ctx.answerCallbackQuery(text ? { text, show_alert: showAlert } : undefined);
+	} catch (error) {
+		console.warn('[BOT] Could not answer callback query:', error);
+	}
 }

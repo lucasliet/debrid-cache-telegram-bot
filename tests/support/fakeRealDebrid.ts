@@ -32,6 +32,8 @@ export class FakeRealDebrid {
 	readonly refusesSelection = new Set<string>();
 	/** Torrent ids whose deletion is refused. */
 	readonly refusesDeletion = new Set<string>();
+	/** When true, `GET /torrents` fails with HTTP 503. */
+	failListTorrents = false;
 	private sequence = 0;
 	private readonly pendingPolls = new Map<string, number>();
 
@@ -90,6 +92,7 @@ export class FakeRealDebrid {
 			case 'GET /user':
 				return json({ id: 1, username: 'lucas', points: 42, locale: 'pt', type: 'premium', premium: 864000, expiration: '2027-01-01T00:00:00.000Z' });
 			case 'GET /torrents':
+				if (this.failListTorrents) return apiError(503, 'service_unavailable', 25);
 				return this.paginate([...this.torrents.values()].map(toListEntry), query);
 			case 'GET /downloads':
 				return this.paginate(this.downloads, query);

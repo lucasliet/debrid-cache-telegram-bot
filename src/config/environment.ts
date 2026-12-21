@@ -12,8 +12,10 @@ const DEFAULT_AI_SEARCH_MIN_PROBABILITY = 0.5;
 export interface AppConfig {
 	/** Telegram bot token issued by @BotFather. */
 	readonly botToken: string;
-	/** Real-Debrid private API token. */
-	readonly realDebridToken: string;
+	/** Real-Debrid private API token; at least one provider token (this or `torboxToken`) is required. */
+	readonly realDebridToken?: string;
+	/** TorBox API key; enables the TorBox provider when set. */
+	readonly torboxToken?: string;
 	/** Only this Telegram user may talk to the bot. */
 	readonly allowedUserId: number;
 	/** Public URL Telegram delivers updates to. */
@@ -82,9 +84,16 @@ export function loadConfig(env: EnvironmentSource): AppConfig {
 		throw new ConfigurationError('ALLOWED_USER_ID must be a positive integer');
 	}
 
+	const realDebridToken = optional(env, 'RD_TOKEN');
+	const torboxToken = optional(env, 'TORBOX_API_KEY');
+	if (!realDebridToken && !torboxToken) {
+		throw new ConfigurationError('Missing a provider token: set RD_TOKEN, TORBOX_API_KEY, or both');
+	}
+
 	return {
 		botToken: required(env, 'BOT_TOKEN'),
-		realDebridToken: required(env, 'RD_TOKEN'),
+		realDebridToken,
+		torboxToken,
 		allowedUserId,
 		webhookUrl: optional(env, 'SERVER_URL') ?? DEFAULT_SERVER_URL,
 		tinfoil: {

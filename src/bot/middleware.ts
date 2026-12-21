@@ -1,6 +1,8 @@
 import type { Context, MiddlewareFn } from 'grammy';
 import { describeError } from '@/bot/messaging.ts';
+import type { RealDebridClient } from '@/realdebrid/RealDebridClient.ts';
 import { RealDebridError } from '@/realdebrid/RealDebridError.ts';
+import { TorBoxError } from '@/torbox/TorBoxError.ts';
 import { UserFacingError } from '@/util/UserFacingError.ts';
 
 /**
@@ -12,7 +14,8 @@ export const errorBoundary: MiddlewareFn<Context> = async (ctx, next) => {
 		await next();
 	} catch (error) {
 		const expected = error instanceof RealDebridError || error instanceof UserFacingError;
-		const detail = error instanceof RealDebridError ? ` (${error.diagnostic})` : '';
+		const diagnostic = error instanceof RealDebridError || error instanceof TorBoxError ? error.diagnostic : undefined;
+		const detail = diagnostic ? ` (${diagnostic})` : '';
 		if (expected) console.warn(`[BOT] Update ${ctx.update.update_id} failed: ${error.message}${detail}`);
 		else console.error(`[BOT] Update ${ctx.update.update_id} failed unexpectedly:`, error);
 
@@ -49,4 +52,10 @@ export function requireArgument(ctx: Context, usage: string): string {
 	const argument = typeof ctx.match === 'string' ? ctx.match.trim() : '';
 	if (!argument) throw new UserFacingError(`Faltou o argumento. Exemplo: ${usage}`);
 	return argument;
+}
+
+/** Guard commands that only exist on Real-Debrid (`/stream`, `/unrestrict`, `/clean_nsw`, etc.). */
+export function requireRealDebrid(dependencies: { realDebrid?: RealDebridClient }, command: string): RealDebridClient {
+	if (!dependencies.realDebrid) throw new UserFacingError(`O comando ${command} é exclusivo do Real-Debrid e esta instalação usa apenas o TorBox.`);
+	return dependencies.realDebrid;
 }

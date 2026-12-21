@@ -1,6 +1,7 @@
+import type { Message } from 'grammy/types';
 import { assert, test, vi } from 'vitest';
 import { COMMANDS } from '@/bot/commands.ts';
-import { startBot } from './support/botHarness.ts';
+import { OWNER_ID, startBot } from './support/botHarness.ts';
 import { torrentFile } from './support/fakeRealDebrid.ts';
 
 test('ignores commands from anyone but the owner', async () => {
@@ -53,10 +54,10 @@ test('pages through every torrent with navigation buttons that edit the same mes
 	assert.deepStrictEqual(bot.buttons().slice(0, 2), ['🗑️ Deletar 1=x:rm:t:1:ID0', '⬇️ Baixar 1=x:dl:t:1:ID0']);
 	assert.deepStrictEqual(bot.buttons().slice(20), ['1/3=noop', '▶️=p:t:2', '⏭=p:t:3']);
 
-	await bot.pressButton('p:t:3');
+	await bot.pressButton('p:t:3', bot.lastMessageId());
 
 	const last = bot.telegramCalls.at(-2);
-	assert.deepStrictEqual([last?.method, last?.payload.message_id], ['editMessageText', 1]);
+	assert.deepStrictEqual([last?.method, last?.payload.message_id], ['editMessageText', bot.lastMessageId()]);
 	assert.include(bot.texts().at(-1) ?? '', 'Página 3 de 3');
 	assert.include(bot.texts().at(-1) ?? '', 'Torrent number 24');
 	assert.deepStrictEqual(bot.buttons().slice(-3), ['⏮=p:t:1', '◀️=p:t:2', '3/3=noop']);
@@ -111,7 +112,7 @@ test('pages through search results, carrying the query in the buttons', async ()
 	assert.strictEqual(bot.buttons()[0], '🗑️ Deletar 1=x:rm:st:1:Z0:zelda');
 	assert.deepStrictEqual(bot.buttons().slice(20), ['1/2=noop', '▶️=p:st:2:zelda', '⏭=p:st:2:zelda']);
 
-	await bot.pressButton('p:st:2:zelda');
+	await bot.pressButton('p:st:2:zelda', bot.lastMessageId());
 	assert.include(bot.texts().at(-1) ?? '', 'Zelda.Part.14');
 	assert.notInclude(bot.texts().at(-1) ?? '', 'Mario');
 });
@@ -398,13 +399,58 @@ test('deletes from a button only after confirmation, then returns to the list', 
 
 	await bot.pressButton('x:rm:t:1:A');
 	assert.include(bot.texts().at(-1) ?? '', 'Deletar este torrent?');
-	assert.deepStrictEqual(bot.buttons(), ['✅ Sim, deletar=x:ry:t:1:A', '↩️ Cancelar=p:t:1']);
+	assert.deepStrictEqual(bot.buttons(), ['✅ Sim, deletar=x:ry:t:1:A', '❌ Cancelar=x:cx']);
 	assert.strictEqual(bot.realDebrid.torrents.has('A'), true, 'asking must not delete');
 
 	await bot.pressButton('x:ry:t:1:A');
 	assert.deepStrictEqual([...bot.realDebrid.torrents.keys()], ['B']);
 	assert.include(bot.texts().at(-1) ?? '', 'Torrents (1)');
 	assert.deepStrictEqual(bot.telegramCalls.at(-1)?.payload.text, '✅ Deletado.');
+});
+
+test('preserves the current page when returning to the listing after a deletion and clamps when the last page empties', async () => {
+	const bot = await startBot();
+	for (let index = 0; index < 21; index++) bot.realDebrid.seedTorrent({ id: `A${index}`, filename: `Item ${index}` });
+
+	await bot.pressButton('x:rm:t:2:A11');
+	await bot.pressButton('x:ry:t:2:A11', bot.lastMessageId());
+	assert.include(bot.texts().at(-1) ?? '', 'Torrents (20)');
+	assert.include(bot.texts().at(-1) ?? '', 'Página 2 de 2');
+
+	await bot.pressButton('x:rm:t:3:A19');
+	await bot.pressButton('x:ry:t:3:A19', bot.lastMessageId());
+	assert.include(bot.texts().at(-1) ?? '', 'Torrents (19)');
+	assert.include(bot.texts().at(-1) ?? '', 'Página 2 de 2');
+});
+
+test('cancelling a legacy delete confirmation (p: button alongside x:ry:) consumes it and blocks delayed confirms', async () => {
+	const bot = await startBot();
+	bot.realDebrid.seedTorrent({ id: 'A', filename: 'Keep legacy' });
+	const legacyConfirm: Message = {
+		message_id: 90,
+		date: Math.floor(Date.now() / 1000),
+		chat: { id: OWNER_ID, type: 'private', first_name: 'User' },
+		from: { id: 1, is_bot: true, first_name: 'Test', username: 'test_bot' },
+		text: '⚠️ Deletar este torrent?',
+		reply_markup: {
+			inline_keyboard: [
+				[
+					{ text: '✅ Sim, deletar', callback_data: 'x:ry:t:1:A' },
+					{ text: '↩️ Cancelar', callback_data: 'p:t:1' },
+				],
+			],
+		},
+	};
+	bot.messages.set(legacyConfirm.message_id, structuredClone(legacyConfirm));
+
+	await bot.pressButtonSnapshot('p:t:1', legacyConfirm);
+	assert.strictEqual(bot.messages.get(legacyConfirm.message_id)?.reply_markup?.inline_keyboard.flat().length ?? 0, 0);
+	assert.include(bot.texts().join('\n'), 'Exclusão cancelada');
+	assert.include(bot.texts().at(-1) ?? '', 'Torrents (1)');
+
+	await bot.pressButtonSnapshot('x:ry:t:1:A', legacyConfirm);
+	assert.strictEqual(bot.realDebrid.torrents.has('A'), true, 'delayed confirm on cancelled legacy prompt must not delete');
+	assert.strictEqual(bot.realDebrid.requestsTo('DELETE', '/torrents/delete').length, 0);
 });
 
 test('tells the user when the entry behind a button is gone', async () => {
@@ -512,7 +558,7 @@ test('a magnet still converting comes with buttons to follow or remove it', asyn
 
 	await bot.pressButton('x:rm:i:1:T1');
 	assert.include(bot.texts().at(-1) ?? '', 'Deletar este torrent?');
-	await bot.pressButton('x:ry:i:1:T1');
+	await bot.pressButton('x:ry:i:1:T1', bot.lastMessageId());
 	assert.strictEqual(bot.realDebrid.torrents.size, 0);
 });
 
