@@ -130,18 +130,43 @@ test('requests a whole-torrent zip link with zip_link=true and without file_id',
 	assert.strictEqual(request.query.get('token'), 'fake-key');
 });
 
-test('never exposes request tokens through links or transport failures', async () => {
-	for (const fetchImpl of [
-		async () => Response.json({ success: true, data: 'https://example.org/?token=fake-key' }),
-		async () => Response.json({ success: true, data: 'http://example.org/file' }),
-		async () => {
-			throw new Error('bad fake-key at https://api.torbox.app/v1/api/torrents/requestdl?token=fake-key');
-		},
-	]) {
+test('strips query parameters embedding the API key from download links before delivering them', async () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		const cdnZip = 'https://store-088.wnam.tb-cdn.io/pack.zip?token=fake-key&expires=123';
 		for (const call of [(client: TorBoxClient) => client.link(1, 0), (client: TorBoxClient) => client.zipLink(1)]) {
-			const error = await rejects(() => call(clientFor(fetchImpl)), UserFacingError);
-			assert.notInclude(error.message, 'fake-key');
+			const link = await call(clientFor(async () => Response.json({ success: true, data: cdnZip })));
+			assert.strictEqual(link, 'https://store-088.wnam.tb-cdn.io/pack.zip?expires=123');
+			assert.notInclude(link, 'fake-key');
 		}
+		const logged = warn.mock.calls.map((call) => call.join(' ')).join('\n');
+		assert.include(logged, 'stripped');
+		assert.notInclude(logged, 'fake-key');
+		assert.notInclude(logged, 'store-088.wnam.tb-cdn.io');
+	} finally {
+		warn.mockRestore();
+	}
+});
+
+test('never exposes request tokens through links or transport failures', async () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		for (const fetchImpl of [
+			async () => Response.json({ success: true, data: 'https://cdn.example/fake-key/pack.zip' }),
+			async () => Response.json({ success: true, data: 'http://example.org/file?token=fake-key' }),
+			async () => {
+				throw new Error('bad fake-key at https://api.torbox.app/v1/api/torrents/requestdl?token=fake-key');
+			},
+		]) {
+			for (const call of [(client: TorBoxClient) => client.link(1, 0), (client: TorBoxClient) => client.zipLink(1)]) {
+				const error = await rejects(() => call(clientFor(fetchImpl)), UserFacingError);
+				assert.notInclude(error.message, 'fake-key');
+			}
+		}
+		const logged = warn.mock.calls.map((call) => call.join(' ')).join('\n');
+		assert.notInclude(logged, 'fake-key');
+	} finally {
+		warn.mockRestore();
 	}
 });
 
@@ -155,6 +180,7 @@ test('describes rejected download links with structural metadata only, never the
 		['http://cdn.example/file.zip', 'protocol=http:'],
 		['https://cdn.example/100%file.zip', 'malformed-percent-encoding=true'],
 		['https://example.org/?token=fake-key', 'contains-token=true'],
+		['https://cdn.example/fake-key/pack.zip', 'token-in-path=true'],
 		['https://cdn.example/ok.zip', 'protocol=https:'],
 	];
 

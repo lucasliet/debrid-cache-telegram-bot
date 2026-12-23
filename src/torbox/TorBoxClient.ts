@@ -194,6 +194,26 @@ function isSafeDownloadLink(payload: unknown, token: string): payload is string 
 }
 
 /**
+ * Remove query parameters whose value embeds the API key (TorBox zip links include it).
+ * Returns the sanitized HTTPS URL, or undefined when the key cannot be stripped safely.
+ */
+function sanitizeDownloadLink(payload: unknown, token: string): string | undefined {
+	if (typeof payload !== 'string') return undefined;
+	let parsed: URL;
+	try {
+		parsed = new URL(payload);
+	} catch {
+		return undefined;
+	}
+	if (parsed.protocol !== 'https:') return undefined;
+	for (const key of [...parsed.searchParams.keys()]) {
+		if (parsed.searchParams.getAll(key).some((value) => value.includes(token))) parsed.searchParams.delete(key);
+	}
+	const sanitized = parsed.toString();
+	return isSafeDownloadLink(sanitized, token) ? sanitized : undefined;
+}
+
+/**
  * Summarize why a `requestdl` payload was rejected using only structural metadata.
  * Never includes the payload itself or the API key, which upstream data could embed.
  */
@@ -208,7 +228,15 @@ export function describeInvalidLink(payload: unknown, token: string): string {
 	}
 	const details = [`protocol=${parsed.protocol}`, `host=${parsed.hostname}`];
 	try {
-		if (decodeURIComponent(payload).includes(token)) details.push('contains-token=true');
+		if (decodeURIComponent(payload).includes(token)) {
+			let tokenInPath = parsed.pathname.includes(token);
+			try {
+				tokenInPath = decodeURIComponent(parsed.pathname).includes(token);
+			} catch {
+				// Keep the raw-pathname check when the path has malformed percent encoding.
+			}
+			details.push(`contains-token=true token-in-path=${tokenInPath}`);
+		}
 	} catch {
 		details.push('malformed-percent-encoding=true');
 	}
@@ -357,6 +385,11 @@ export class TorBoxClient {
 			query: { ...query, token: this.token },
 		});
 		if (isSafeDownloadLink(url, this.token)) return url;
+		const sanitized = sanitizeDownloadLink(url, this.token);
+		if (sanitized) {
+			console.warn('[TORBOX] requestdl link embedded the API key in its query; stripped it before delivering the link');
+			return sanitized;
+		}
 		console.warn(`[TORBOX] Rejected requestdl payload: ${describeInvalidLink(url, this.token)}`);
 		throw new UserFacingError('TorBox: link de download inválido.');
 	}
