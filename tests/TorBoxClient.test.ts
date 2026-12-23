@@ -1,5 +1,5 @@
 import { assert, test, vi } from 'vitest';
-import { TorBoxClient } from '@/torbox/TorBoxClient.ts';
+import { describeInvalidLink, TorBoxClient } from '@/torbox/TorBoxClient.ts';
 import { TorBoxError } from '@/torbox/TorBoxError.ts';
 import { UserFacingError } from '@/util/UserFacingError.ts';
 import { FakeTorBox } from './support/fakeTorBox.ts';
@@ -142,6 +142,45 @@ test('never exposes request tokens through links or transport failures', async (
 			const error = await rejects(() => call(clientFor(fetchImpl)), UserFacingError);
 			assert.notInclude(error.message, 'fake-key');
 		}
+	}
+});
+
+test('describes rejected download links with structural metadata only, never the token or the URL', () => {
+	const cases: Array<[unknown, string]> = [
+		[null, 'data=null'],
+		[undefined, 'data=undefined'],
+		[42, 'data=number'],
+		['', 'data=empty-string'],
+		['fake-key is not a url', 'data=not-absolute-url'],
+		['http://cdn.example/file.zip', 'protocol=http:'],
+		['https://cdn.example/100%file.zip', 'malformed-percent-encoding=true'],
+		['https://example.org/?token=fake-key', 'contains-token=true'],
+		['https://cdn.example/ok.zip', 'protocol=https:'],
+	];
+
+	for (const [payload, expected] of cases) {
+		const description = describeInvalidLink(payload, 'fake-key');
+		assert.include(description, expected);
+		assert.notInclude(description, 'fake-key');
+		if (typeof payload === 'string' && payload.length > 0) assert.notInclude(description, payload);
+	}
+});
+
+test('warns about rejected download links without logging the token or the URL', async () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		const error = await rejects(
+			() => clientFor(async () => Response.json({ success: true, data: null })).zipLink(1),
+			UserFacingError,
+			'link de download inválido',
+		);
+		assert.notInclude(error.message, 'fake-key');
+		assert.strictEqual(warn.mock.calls.length, 1);
+		const logged = warn.mock.calls.map((call) => call.join(' ')).join('\n');
+		assert.include(logged, 'data=null');
+		assert.notInclude(logged, 'fake-key');
+	} finally {
+		warn.mockRestore();
 	}
 });
 

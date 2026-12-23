@@ -185,6 +185,36 @@ function parseQueuedTorrent(value: unknown): TorBoxQueuedTorrent {
 	};
 }
 
+function isSafeDownloadLink(payload: unknown, token: string): payload is string {
+	try {
+		return typeof payload === 'string' && new URL(payload).protocol === 'https:' && !decodeURIComponent(payload).includes(token);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Summarize why a `requestdl` payload was rejected using only structural metadata.
+ * Never includes the payload itself or the API key, which upstream data could embed.
+ */
+export function describeInvalidLink(payload: unknown, token: string): string {
+	if (typeof payload !== 'string') return `data=${payload === null ? 'null' : typeof payload}`;
+	if (payload.length === 0) return 'data=empty-string';
+	let parsed: URL;
+	try {
+		parsed = new URL(payload);
+	} catch {
+		return `data=not-absolute-url length=${payload.length}`;
+	}
+	const details = [`protocol=${parsed.protocol}`, `host=${parsed.hostname}`];
+	try {
+		if (decodeURIComponent(payload).includes(token)) details.push('contains-token=true');
+	} catch {
+		details.push('malformed-percent-encoding=true');
+	}
+	return details.join(' ');
+}
+
 /**
  * Thin, typed client for the TorBox REST API v1.
  * Handles authentication, envelope decoding, pagination, throttling, read retries and safe errors.
@@ -326,11 +356,8 @@ export class TorBoxClient {
 		const url = await this.request<string>('GET', '/torrents/requestdl', {
 			query: { ...query, token: this.token },
 		});
-		try {
-			if (typeof url === 'string' && new URL(url).protocol === 'https:' && !decodeURIComponent(url).includes(this.token)) return url;
-		} catch {
-			// Fall through to the safe error below.
-		}
+		if (isSafeDownloadLink(url, this.token)) return url;
+		console.warn(`[TORBOX] Rejected requestdl payload: ${describeInvalidLink(url, this.token)}`);
 		throw new UserFacingError('TorBox: link de download inválido.');
 	}
 
