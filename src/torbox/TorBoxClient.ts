@@ -214,36 +214,6 @@ function sanitizeDownloadLink(payload: unknown, token: string): string | undefin
 }
 
 /**
- * Summarize why a `requestdl` payload was rejected using only structural metadata.
- * Never includes the payload itself or the API key, which upstream data could embed.
- */
-export function describeInvalidLink(payload: unknown, token: string): string {
-	if (typeof payload !== 'string') return `data=${payload === null ? 'null' : typeof payload}`;
-	if (payload.length === 0) return 'data=empty-string';
-	let parsed: URL;
-	try {
-		parsed = new URL(payload);
-	} catch {
-		return `data=not-absolute-url length=${payload.length}`;
-	}
-	const details = [`protocol=${parsed.protocol}`, `host=${parsed.hostname}`];
-	try {
-		if (decodeURIComponent(payload).includes(token)) {
-			let tokenInPath = parsed.pathname.includes(token);
-			try {
-				tokenInPath = decodeURIComponent(parsed.pathname).includes(token);
-			} catch {
-				// Keep the raw-pathname check when the path has malformed percent encoding.
-			}
-			details.push(`contains-token=true token-in-path=${tokenInPath}`);
-		}
-	} catch {
-		details.push('malformed-percent-encoding=true');
-	}
-	return details.join(' ');
-}
-
-/**
  * Thin, typed client for the TorBox REST API v1.
  * Handles authentication, envelope decoding, pagination, throttling, read retries and safe errors.
  */
@@ -386,12 +356,8 @@ export class TorBoxClient {
 		});
 		if (isSafeDownloadLink(url, this.token)) return url;
 		const sanitized = sanitizeDownloadLink(url, this.token);
-		if (sanitized) {
-			console.warn('[TORBOX] requestdl link embedded the API key in its query; stripped it before delivering the link');
-			return sanitized;
-		}
-		console.warn(`[TORBOX] Rejected requestdl payload: ${describeInvalidLink(url, this.token)}`);
-		throw new UserFacingError('TorBox: link de download inválido.');
+		if (!sanitized) throw new UserFacingError('TorBox: link de download inválido.');
+		return sanitized;
 	}
 
 	private async request<T>(
