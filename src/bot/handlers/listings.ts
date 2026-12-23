@@ -1,6 +1,6 @@
 import { Composer, type Context, InlineKeyboard } from 'grammy';
 import type { BotDependencies } from '@/bot/createBot.ts';
-import { replyTorBoxDownload, torboxDetailScreen, torboxEntryScreen, torboxHandlers } from '@/bot/handlers/torbox.ts';
+import { replyTorBoxDownload, torboxDownloadScreen, torboxEntryScreen, torboxHandlers } from '@/bot/handlers/torbox.ts';
 import { entryData, fitsInButtons, LISTINGS, type ListingKind, type Location, listingKind, pageData, slicePage } from '@/bot/listingModel.ts';
 import { answerSilently, replyBlocks } from '@/bot/messaging.ts';
 import { requireRealDebrid } from '@/bot/middleware.ts';
@@ -468,7 +468,7 @@ export function listingNavigation(dependencies: BotDependencies): Composer<Conte
 			case 'x:dl':
 				if (torrentRef?.provider === 'tb') {
 					const torrent = await library.getTorBoxTorrent(id, { bypassCache: true });
-					await show(ctx, torboxDetailScreen(dependencies, torrent, { origin: location }));
+					await show(ctx, torboxDownloadScreen(dependencies, torrent, { origin: location }));
 				} else {
 					await replyDownloadLinks(ctx, '📥 Links de download', await library.getDownloadLinks(id), sleep);
 				}

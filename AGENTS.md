@@ -32,7 +32,7 @@ Telegram → http/createWebhookApp.ts → queue.ts → bot/createBot.ts → bot/
 - `src/realdebrid/` e `src/torbox/`: clientes HTTP finos, erros, tipos e normalização (`model.ts`) de cada provedor. Não conhecem Telegram.
 - `src/services/`:
   - `TorrentIngestionService.ts`: exclusivo do Real-Debrid (expande pacotes só de ROMs Switch/`pkg`/`fpkg` em um torrent por arquivo; demais viram bundle com todos os arquivos).
-  - `TorBoxIngestionService.ts`: pacote único no TorBox (`allow_zip=false`, sem sobrescrever `seed`, sem expansão por arquivo e sem pré-checagem de cache).
+  - `TorBoxIngestionService.ts`: pacote único no TorBox (`allow_zip=false` na criação — só evita pré-zip de pacotes de 100+ arquivos no armazenamento —, sem sobrescrever `seed`, sem expansão em vários torrents e sem pré-checagem de cache).
   - `LibraryService.ts`: consultas unificadas, busca literal + fallback de IA, links e limpeza em massa (`previewBulkDelete` / `executeBulkDelete`).
 - `src/bot/`:
   - `createBot.ts`: composition root; instancia apenas os clientes dos provedores configurados.
@@ -49,6 +49,7 @@ Mantenha arquivos pequenos e coesos por domínio. Evite imports circulares e est
 - **IDs em comandos digitados (`parseRef`):** `tb:<id>` (ativo TorBox), `tbq:<id>` (fila TorBox), `rd:<id>` (RD). ID simples vai para o único provedor ativo, ou para RD quando ambos existem.
 - **IDs em callbacks (`parseCallbackRef`):** ID simples é **sempre** legado do RD; se RD não estiver ativo, rejeite. Botões do TorBox são **sempre** emitidos com `tb:` ou `tbq:`, mesmo em instalações só TorBox.
 - **Namespaces do TorBox:** ativos (`tb:`) e fila (`tbq:`) têm sequências numéricas independentes. Exclusões e confirmações devem agir estritamente no namespace do callback (`controltorrent` vs `controlqueued`); nunca use `all` nem reconsulte para trocar de namespace.
+- **Download no TorBox oferece Compactado e Expandido:** torrents ativos com mais de um arquivo abrem escolha entre **Compactado (ZIP)** (callback `tbz:<id>` → `requestdl` com `zip_link=true` e sem `file_id`) e **Expandido** (`tbf:` → seletor paginado de arquivos, links individuais `tbd:tb:<id>:<file_id>`). `zip_link=true` funciona junto com `allow_zip=false` na criação. Nunca remova um modo em favor do outro: o usuário escolhe a cada download. No Real-Debrid, `x:dl`, `g:` e `/download` permanecem inalterados gerando links diretos liberados.
 - **Falhas parciais:** consultas unificadas usam `allSettled`/leituras isoladas para preservar o provedor saudável. A busca com IA só roda se a busca literal estiver vazia **e** todas as leituras tiverem sucesso. A primeira página da busca literal reutiliza os itens já carregados (`PrefetchedPage`).
 
 ## Segurança e segredos

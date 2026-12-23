@@ -148,8 +148,11 @@ test('generates per-file TorBox links (including file_id=0) without leaking the 
 	});
 
 	await bot.sendText('/download tb:5');
-	assert.include(bot.texts()[0], 'pilot.mkv');
-	await bot.pressButton('tbd:tb:5:0');
+	assert.include(bot.texts()[0], 'Como deseja baixar?');
+	assert.include(bot.buttons().join(' '), 'tbf:x:1:5:1');
+	await bot.pressButton('tbf:x:1:5:1', bot.lastMessageId());
+	assert.include(bot.texts().at(-1) ?? '', 'pilot.mkv');
+	await bot.pressButton('tbd:tb:5:0', bot.lastMessageId());
 	const reply = bot.texts().at(-1) ?? '';
 	assert.include(reply, 'https://cdn.torbox.example/5/0?expires=123');
 	assert.notInclude(reply, 'tb-key');
@@ -183,7 +186,9 @@ test('paginates TorBox files and refreshes a torrent on demand with bypass_cache
 	});
 
 	await bot.sendText('/download tb:8');
-	assert.include(bot.texts()[0], 'Arquivos 1/2:');
+	assert.include(bot.texts()[0], 'Como deseja baixar?');
+	await bot.pressButton('tbf:x:1:8:1', bot.lastMessageId());
+	assert.include(bot.texts().at(-1) ?? '', 'Arquivos 1/2:');
 	assert.deepStrictEqual(bot.buttons().slice(-3), ['1/2=noop', '▶️=tbf:x:1:8:2', '🔄 Atualizar=tbr:x:1:tb:8']);
 
 	const torrent = bot.torbox.torrents.get(8);
@@ -205,7 +210,8 @@ test('TorBox file picker keeps long and markup-heavy file names within Telegram 
 	});
 
 	await bot.sendText('/download tb:8');
-	const text = bot.texts()[0];
+	await bot.pressButton('tbf:x:1:8:1', bot.lastMessageId());
+	const text = bot.texts().at(-1) ?? '';
 	assert.isBelow(text.length, 4096);
 	assert.include(text, '…');
 	assert.include(bot.buttons()[0], '…');
@@ -466,6 +472,127 @@ test('partial TorBox failures from malformed account plan or torrent name still 
 	await searchBot.sendText('zelda');
 	assert.include(searchBot.texts().join('\n'), 'Zelda RD');
 	assert.include(searchBot.texts().join('\n'), 'Não foi possível consultar TorBox');
+});
+
+test('offers Compactado (ZIP) and Expandido when downloading a multi-file TorBox item from search, keeping both modes usable', async () => {
+	const bot = await startBot({ config: BOTH });
+	const files = Array.from({ length: 14 }, (_, index) => ({ id: index, name: `Mewgenics/switch/part-${index}.nsp`, size: 1024 }));
+	bot.torbox.seedTorrent({ id: 181305532, name: 'Mewgenics (port from NSW2 - Ounce2NX) for Nintendo Switch [NSP]', size: 5_518_000_000, files });
+
+	await bot.sendText('mewgenics');
+	const searchMessageId = bot.lastMessageId();
+	await bot.pressButton('x:dl:st:1:tb:181305532:mewgenics', searchMessageId);
+
+	const menuText = bot.texts().at(-1) ?? '';
+	assert.include(menuText, 'Como deseja baixar?');
+	assert.include(menuText, '📦 Arquivos:</b> 14');
+	assert.notInclude(menuText, 'Arquivos 1/2:');
+	assert.deepStrictEqual(bot.buttons(), [
+		'🗜️ Compactado (ZIP)=tbz:181305532',
+		'📄 Expandido=tbf:st:1:181305532:1:mewgenics',
+		'↩️ Voltar à lista=p:st:1:mewgenics',
+	]);
+
+	await bot.pressButton('tbz:181305532', searchMessageId);
+	const zipReply = bot.texts().at(-1) ?? '';
+	assert.include(zipReply, 'ZIP');
+	assert.include(zipReply, 'https://cdn.torbox.example/181305532/pack.zip?expires=123');
+	assert.notInclude(zipReply, 'tb-key');
+	assert.isTrue(bot.telegramCalls.at(-1)?.method === 'answerCallbackQuery');
+
+	const zipRequests = bot.torbox.requestsTo('GET', '/torrents/requestdl');
+	assert.strictEqual(zipRequests.length, 1);
+	assert.strictEqual(zipRequests[0].query.get('zip_link'), 'true');
+	assert.isNull(zipRequests[0].query.get('file_id'));
+	assert.strictEqual(bot.torbox.requestsTo('GET', '/torrents/myitem').at(-1)?.query.get('bypass_cache'), 'true');
+
+	await bot.pressButton('tbf:st:1:181305532:1:mewgenics', searchMessageId);
+	const expandedText = bot.texts().at(-1) ?? '';
+	assert.include(expandedText, 'Arquivos 1/2:');
+	assert.include(expandedText, 'part-0.nsp');
+	assert.include(bot.buttons().join(' '), 'tbz:181305532');
+
+	await bot.pressButton('tbd:tb:181305532:0', searchMessageId);
+	assert.include(bot.texts().at(-1) ?? '', 'https://cdn.torbox.example/181305532/0?expires=123');
+});
+
+test('offers ZIP link in expanded detail screen and blocks zip_link before the torrent is ready', async () => {
+	const bot = await startBot({ config: TORBOX_ONLY });
+	bot.torbox.seedTorrent({
+		id: 20,
+		name: 'Still downloading pack',
+		download_state: 'downloading',
+		download_finished: false,
+		download_present: false,
+		progress: 0.4,
+		files: [
+			{ id: 0, name: 'a.nsp', size: 100 },
+			{ id: 1, name: 'b.nsp', size: 200 },
+		],
+	});
+
+	await bot.sendText('/download tb:20');
+	const menuMessageId = bot.lastMessageId();
+	await bot.pressButton('tbz:20', menuMessageId);
+	assert.include(bot.texts().at(-1) ?? '', 'ainda não terminou de baixar no TorBox');
+	assert.strictEqual(bot.torbox.requestsTo('GET', '/torrents/requestdl').length, 0);
+
+	const seeded = bot.torbox.torrents.get(20);
+	if (!seeded) throw new Error('Expected seeded torrent 20');
+	bot.torbox.seedTorrent({
+		...seeded,
+		name: seeded.name ?? 'Still downloading pack',
+		download_state: 'cached',
+		download_finished: true,
+		download_present: true,
+		progress: 1,
+	});
+	await bot.pressButton('tbf:x:1:20:1', menuMessageId);
+	assert.include(bot.buttons(), '🗜️ Compactado (ZIP)=tbz:20');
+	await bot.pressButton('tbz:20', menuMessageId);
+	assert.include(bot.texts().at(-1) ?? '', 'https://cdn.torbox.example/20/pack.zip?expires=123');
+	assert.notInclude(bot.texts().at(-1) ?? '', 'tb-key');
+});
+
+test('rejects tbz: buttons on Real-Debrid-only installs without calling TorBox', async () => {
+	const bot = await startBot();
+	await bot.pressButton('tbz:5');
+
+	assert.include(bot.texts().at(-1) ?? '', 'O provedor TorBox não está configurado');
+	assert.strictEqual(bot.torbox.requests.length, 0);
+	assert.strictEqual(bot.realDebrid.requests.length, 0);
+});
+
+test('Real-Debrid download actions keep direct unrestricted links without the TorBox mode menu when both providers exist', async () => {
+	const bot = await startBot({ config: BOTH });
+	bot.realDebrid.seedTorrent({ id: 'RD1', filename: 'Mewgenics RD pack', links: ['https://real-debrid.com/d/rd1'] });
+	bot.torbox.seedTorrent({
+		id: 77,
+		name: 'Mewgenics TB pack',
+		files: [
+			{ id: 0, name: 'a.nsp', size: 100 },
+			{ id: 1, name: 'b.nsp', size: 200 },
+		],
+	});
+
+	await bot.sendText('mewgenics');
+	const listingButtons = bot.buttons();
+	const rdDownloadButton = listingButtons.find((button) => button.includes('x:dl:st:1:rd:RD1'));
+	assert.isDefined(rdDownloadButton);
+
+	await bot.pressButton('x:dl:st:1:rd:RD1', bot.lastMessageId());
+	assert.include(bot.texts().at(-1) ?? '', 'Links de download');
+	assert.include(bot.texts().at(-1) ?? '', 'https://dl.example/');
+	assert.notInclude(bot.texts().at(-1) ?? '', 'Compactado');
+	assert.notInclude(bot.texts().at(-1) ?? '', 'Como deseja baixar?');
+
+	await bot.sendText('/download RD1');
+	assert.include(bot.texts().at(-1) ?? '', 'Links de download');
+	assert.include(bot.texts().at(-1) ?? '', 'https://dl.example/');
+
+	await bot.pressButton('g:RD1', bot.lastMessageId());
+	assert.include(bot.texts().at(-1) ?? '', 'https://dl.example/');
+	assert.strictEqual(bot.torbox.requestsTo('GET', '/torrents/requestdl').length, 0);
 });
 
 test('file download button revalidates with bypass_cache=true so a freshly available file is not rejected by cache', async () => {

@@ -249,6 +249,12 @@ export class LibraryService {
 		return this.torbox.link(torrentId, fileId);
 	}
 
+	/** Generate the temporary CDN link for the whole TorBox torrent packaged on demand as a single ZIP. */
+	async getTorBoxZipLink(torrentId: string): Promise<string> {
+		if (!this.torbox) throw new UserFacingError('O TorBox não está configurado neste bot.');
+		return this.torbox.zipLink(torrentId);
+	}
+
 	/** Delete a single Real-Debrid torrent (used by `/delete_torrent`). */
 	async deleteRealDebridTorrent(id: string): Promise<void> {
 		if (!this.realDebrid) throw new UserFacingError('O Real-Debrid não está configurado neste bot.');

@@ -38,6 +38,7 @@ export interface TorBoxTorrent {
 	eta?: number;
 	created_at?: string;
 	updated_at?: string;
+	allow_zipped?: boolean;
 	files?: TorBoxFile[] | null;
 }
 
@@ -164,6 +165,7 @@ function parseTorrent(value: unknown): TorBoxTorrent {
 		eta: optionalNumber(raw.eta),
 		created_at: optionalString(raw.created_at),
 		updated_at: optionalString(raw.updated_at),
+		allow_zipped: optionalBoolean(raw.allow_zipped),
 		files,
 	};
 }
@@ -209,6 +211,7 @@ export class TorBoxClient {
 
 	/**
 	 * Create one package (`allow_zip=false`), respecting the account's seed preference.
+	 * `allow_zip=false` only prevents premature storage zipping of 100+ file packs; on-demand `zip_link` downloads stay available.
 	 * @throws TorBoxError on rejection; uncertain network failures are never retried
 	 */
 	async create(source: TorrentSource): Promise<TorBoxCreation> {
@@ -308,8 +311,20 @@ export class TorBoxClient {
 	 */
 	async link(torrent: number | string, file: number): Promise<string> {
 		if (!Number.isSafeInteger(file) || file < 0) throw new UserFacingError('TorBox: ID de arquivo inválido.');
+		return this.requestLink({ torrent_id: torboxId(torrent), file_id: file });
+	}
+
+	/**
+	 * Return the temporary HTTPS CDN URL of the whole torrent packaged on demand as a single ZIP (`zip_link=true`).
+	 * Omits `file_id` so TorBox never resolves a single file instead of the archive.
+	 */
+	async zipLink(torrent: number | string): Promise<string> {
+		return this.requestLink({ torrent_id: torboxId(torrent), zip_link: 'true' });
+	}
+
+	private async requestLink(query: Record<string, string | number>): Promise<string> {
 		const url = await this.request<string>('GET', '/torrents/requestdl', {
-			query: { torrent_id: torboxId(torrent), file_id: file, token: this.token },
+			query: { ...query, token: this.token },
 		});
 		try {
 			if (typeof url === 'string' && new URL(url).protocol === 'https:' && !decodeURIComponent(url).includes(this.token)) return url;

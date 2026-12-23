@@ -135,8 +135,13 @@ export class FakeTorBox {
 				const token = query.get('token');
 				if (token !== 'fake-key' && token !== 'tb-key') return failure(401, 'BAD_TOKEN');
 				const item = this.torrents.get(Number(query.get('torrent_id')));
+				if (!item) return failure(404, 'ITEM_NOT_FOUND');
+				if (query.get('zip_link') === 'true') {
+					if (!item.files?.length) return failure(404, 'ITEM_NOT_FOUND');
+					return ok(`https://cdn.torbox.example/${item.id}/pack.zip?expires=123`);
+				}
 				const fileId = Number(query.get('file_id'));
-				if (!item?.files?.some((file) => file.id === fileId)) return failure(404, 'ITEM_NOT_FOUND');
+				if (!item.files?.some((file) => file.id === fileId)) return failure(404, 'ITEM_NOT_FOUND');
 				return ok(`https://cdn.torbox.example/${item.id}/${fileId}?expires=123`);
 			}
 			default:

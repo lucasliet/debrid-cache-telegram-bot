@@ -20,7 +20,7 @@ export const COMMANDS: readonly CommandSpec[] = [
 	{ command: 'status_torrent', description: 'Lista os torrents mais recentes' },
 	{ command: 'status_download', description: 'Lista os downloads mais recentes', providers: RD_ONLY },
 	{ command: 'incomplete', description: 'Lista os torrents que ainda não terminaram' },
-	{ command: 'download', argument: '<id>', description: 'Gera os links diretos de um torrent baixado (no TorBox, escolha o arquivo)' },
+	{ command: 'download', argument: '<id>', description: 'Gera os links diretos de um torrent baixado (no TorBox, ZIP ou arquivo)' },
 	{ command: 'stream', argument: '<id>', description: 'Mostra os links de streaming de um download', providers: RD_ONLY },
 	{ command: 'unrestrict', argument: '<link>', description: 'Gera o link direto de um link de hoster', providers: RD_ONLY },
 	{ command: 'delete_torrent', argument: '<id>', description: 'Remove um torrent' },
@@ -45,8 +45,8 @@ export function welcomeMessage(providers: readonly ProviderId[] = ['rd']): strin
 		return [
 			bold('Bem-vindo ao TorBox Cache Bot! 🚀'),
 			'',
-			'Envie um arquivo .torrent ou um link magnet para adicioná-lo ao TorBox como um pacote único (sem compactar em ZIP).',
-			'Torrents fora do cache também são aceitos; quando terminarem, use Baixar para gerar o link de cada arquivo.',
+			'Envie um arquivo .torrent ou um link magnet para adicioná-lo ao TorBox como um pacote único (sem pré-compactação em ZIP no armazenamento).',
+			'Torrents fora do cache também são aceitos; quando terminarem, use Baixar para escolher ZIP compactado ou links por arquivo.',
 			'',
 			'Use /ajuda para ver todos os comandos.',
 		].join('\n');
@@ -85,6 +85,7 @@ export function helpMessage(providers: readonly ProviderId[] = ['rd']): string {
 	}
 	if (hasTorBox) {
 		lines.push('• No TorBox, o torrent entra como pacote único (allow_zip=false), respeitando a preferência de seed da conta e aceitando itens fora do cache');
+		lines.push('• Ao baixar um torrent com vários arquivos do TorBox, escolha Compactado (ZIP único) ou Expandido (links individuais por arquivo)');
 		lines.push('• Toque em Atualizar num item do TorBox para buscar o progresso e os arquivos mais recentes, incluindo a fila de espera');
 	}
 	lines.push('• Envie qualquer texto para buscar torrents e downloads pelo nome');

@@ -107,6 +107,29 @@ test('requests a single file link with file_id=0 using query token and no bearer
 	assert.strictEqual(request.query.get('token'), 'fake-key');
 });
 
+test('requests a whole-torrent zip link with zip_link=true and without file_id', async () => {
+	const api = new FakeTorBox();
+	api.seedTorrent({
+		id: 9,
+		name: 'multi-file pack',
+		allow_zipped: false,
+		files: [
+			{ id: 0, name: 'a.nsp', size: 1024 },
+			{ id: 1, name: 'b.nsp', size: 2048 },
+		],
+	});
+
+	const link = await clientFor(api.fetch).zipLink(9);
+
+	assert.strictEqual(link, 'https://cdn.torbox.example/9/pack.zip?expires=123');
+	const [request] = api.requestsTo('GET', '/torrents/requestdl');
+	assert.isNull(request.headers.get('Authorization'));
+	assert.strictEqual(request.query.get('zip_link'), 'true');
+	assert.isNull(request.query.get('file_id'));
+	assert.strictEqual(request.query.get('torrent_id'), '9');
+	assert.strictEqual(request.query.get('token'), 'fake-key');
+});
+
 test('never exposes request tokens through links or transport failures', async () => {
 	for (const fetchImpl of [
 		async () => Response.json({ success: true, data: 'https://example.org/?token=fake-key' }),
@@ -115,8 +138,10 @@ test('never exposes request tokens through links or transport failures', async (
 			throw new Error('bad fake-key at https://api.torbox.app/v1/api/torrents/requestdl?token=fake-key');
 		},
 	]) {
-		const error = await rejects(() => clientFor(fetchImpl).link(1, 0), UserFacingError);
-		assert.notInclude(error.message, 'fake-key');
+		for (const call of [(client: TorBoxClient) => client.link(1, 0), (client: TorBoxClient) => client.zipLink(1)]) {
+			const error = await rejects(() => call(clientFor(fetchImpl)), UserFacingError);
+			assert.notInclude(error.message, 'fake-key');
+		}
 	}
 });
 

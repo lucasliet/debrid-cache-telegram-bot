@@ -4,7 +4,7 @@ import { formatRef, PROVIDER_LABELS, type UnifiedTorrent } from '@/providers/mod
 import type { ActiveTorrentCount, Download, TranscodeLinks, UnrestrictedLink, User } from '@/realdebrid/types.ts';
 import type { BulkDeleteResult, BulkPreview } from '@/services/LibraryService.ts';
 import { torboxPlanLabel } from '@/torbox/model.ts';
-import type { TorBoxAccount, TorBoxFile } from '@/torbox/TorBoxClient.ts';
+import type { TorBoxAccount, TorBoxFile, TorBoxTorrent } from '@/torbox/TorBoxClient.ts';
 
 const STREAM_FORMATS: readonly { key: keyof TranscodeLinks; label: string }[] = [
 	{ key: 'apple', label: '📱 HLS (Apple)' },
@@ -55,6 +55,11 @@ export function downloadCard(download: Download, options: CardOptions = {}): str
 export function torboxFileCard(file: TorBoxFile, position?: number, maxEscapedName = 400): string {
 	const prefix = position === undefined ? '' : `${position}. `;
 	return `${prefix}<b>${escapeAndTruncate(file.name, 80, maxEscapedName)}</b> (${formatBytes(file.size ?? 0)})`;
+}
+
+export function torboxZipCard(torrent: Pick<TorBoxTorrent, 'name' | 'hash' | 'size'>, maxEscapedName = 400): string {
+	const name = torrent.name ?? torrent.hash ?? 'Torrent TorBox';
+	return `🗜️ <b>${escapeAndTruncate(name, 80, maxEscapedName)}</b> (ZIP · ${formatBytes(torrent.size ?? 0)})`;
 }
 
 export function unrestrictedLinkCard(file: UnrestrictedLink, position?: number): string {

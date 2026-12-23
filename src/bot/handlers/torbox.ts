@@ -1,10 +1,11 @@
 import { Composer, type Context, InlineKeyboard } from 'grammy';
 import type { BotDependencies } from '@/bot/createBot.ts';
 import { type Location, pageData } from '@/bot/listingModel.ts';
+import { answerSilently } from '@/bot/messaging.ts';
 import { bold, escapeHtml, truncate } from '@/bot/views/html.ts';
-import { torboxFileCard, torrentCard } from '@/bot/views/library.ts';
+import { torboxFileCard, torboxZipCard, torrentCard } from '@/bot/views/library.ts';
 import { type ProviderRef, parseRef } from '@/providers/model.ts';
-import { queuedToUnifiedTorrent, toUnifiedTorrent } from '@/torbox/model.ts';
+import { isTorBoxReady, queuedToUnifiedTorrent, toUnifiedTorrent } from '@/torbox/model.ts';
 import type { TorBoxTorrent } from '@/torbox/TorBoxClient.ts';
 import { UserFacingError } from '@/util/UserFacingError.ts';
 
@@ -13,6 +14,7 @@ export const TORBOX_FILES_PER_PAGE = 8;
 
 const FILES_PATTERN = /^tbf:(t|i|st|x):(\d+):(\d+):(\d+)(?::([\s\S]*))?$/;
 const FILE_LINK_PATTERN = /^tbd:tb:(\d+):(\d+)$/;
+const ZIP_LINK_PATTERN = /^tbz:(\d+)$/;
 const REFRESH_PATTERN = /^tbr:(t|i|st|x):(\d+):(tb|tbq):(\d+)(?::([\s\S]*))?$/;
 
 export const HTML_VIEW_OPTIONS = { parse_mode: 'HTML', link_preview_options: { is_disabled: true } } as const;
@@ -34,6 +36,10 @@ export function torboxFilesData(ref: ProviderRef, filePage: number, origin?: Scr
 
 export function torboxFileLinkData(ref: ProviderRef, fileId: number): string {
 	return `tbd:tb:${ref.id}:${fileId}`;
+}
+
+export function torboxZipLinkData(ref: ProviderRef): string {
+	return `tbz:${ref.id}`;
 }
 
 export function torboxRefreshData(ref: ProviderRef, origin?: ScreenOrigin): string {
@@ -83,9 +89,44 @@ export function torboxDetailScreen(
 		lines.push('', 'Os arquivos ficam disponíveis para download assim que o torrent terminar (ou já estiver em cache).');
 	}
 
+	if (unified.ready && files.length > 0) keyboard.text('🗜️ Compactado (ZIP)', torboxZipLinkData(ref));
 	keyboard.text('🔄 Atualizar', torboxRefreshData(ref, options.origin));
 	if (options.origin) keyboard.text('↩️ Voltar à lista', pageData(options.origin));
 	return { text: lines.join('\n'), keyboard };
+}
+
+/** Offer the choice between a single on-demand ZIP (`Compactado`) and per-file links (`Expandido`). */
+export function torboxDownloadMenuScreen(
+	dependencies: BotDependencies,
+	torrent: TorBoxTorrent,
+	options: { origin?: ScreenOrigin } = {},
+): { text: string; keyboard: InlineKeyboard } {
+	const unified = toUnifiedTorrent(torrent);
+	const ref: ProviderRef = { provider: 'tb', id: unified.id };
+	const lines = [
+		torrentCard(unified, { showProvider: dependencies.providers.length > 1 }),
+		`${bold('📦 Arquivos:')} ${torrent.files?.length ?? 0}`,
+		'',
+		bold('Como deseja baixar?'),
+		'• 🗜️ <b>Compactado</b>: um único arquivo ZIP com o pacote inteiro',
+		'• 📄 <b>Expandido</b>: um link individual por arquivo (para escolher arquivos ou usar no Tinfoil)',
+	];
+	const keyboard = new InlineKeyboard()
+		.text('🗜️ Compactado (ZIP)', torboxZipLinkData(ref))
+		.text('📄 Expandido', torboxFilesData(ref, 1, options.origin))
+		.row();
+	if (options.origin) keyboard.text('↩️ Voltar à lista', pageData(options.origin));
+	return { text: lines.join('\n'), keyboard };
+}
+
+/** Multi-file packs choose between ZIP and per-file links; one-file packs open the compact detail screen directly. */
+export function torboxDownloadScreen(
+	dependencies: BotDependencies,
+	torrent: TorBoxTorrent,
+	options: { origin?: ScreenOrigin } = {},
+): { text: string; keyboard: InlineKeyboard } {
+	if ((torrent.files?.length ?? 0) > 1) return torboxDownloadMenuScreen(dependencies, torrent, options);
+	return torboxDetailScreen(dependencies, torrent, options);
 }
 
 /** Render a TorBox entry strictly in its own namespace (active file picker or waiting-queue status). */
@@ -143,6 +184,20 @@ export function torboxHandlers(dependencies: BotDependencies): Composer<Context>
 		await ctx.answerCallbackQuery({ text: '✅ Link gerado!' });
 	});
 
+	composer.callbackQuery(ZIP_LINK_PATTERN, async (ctx) => {
+		const match = ZIP_LINK_PATTERN.exec(ctx.callbackQuery.data);
+		if (!match) throw new Error(`Invalid callback data: ${ctx.callbackQuery.data}`);
+		const ref = requireTorBoxRef('tb', match[1], dependencies);
+		const torrent = await dependencies.library.getTorBoxTorrent(ref.id, { bypassCache: true });
+		if (!isTorBoxReady(torrent)) throw new UserFacingError('Este torrent ainda não terminou de baixar no TorBox. Aguarde ficar pronto e tente novamente.');
+		const url = await dependencies.library.getTorBoxZipLink(ref.id);
+		await ctx.reply(
+			`${torboxZipCard(torrent)}\n${escapeHtml(url)}\n\n🔗 Link temporário do TorBox (válido por algumas horas para iniciar o download).`,
+			HTML_VIEW_OPTIONS,
+		);
+		await answerSilently(ctx, '✅ Link ZIP gerado!');
+	});
+
 	composer.callbackQuery(REFRESH_PATTERN, async (ctx) => {
 		const match = REFRESH_PATTERN.exec(ctx.callbackQuery.data);
 		if (!match) throw new Error(`Invalid callback data: ${ctx.callbackQuery.data}`);
@@ -175,6 +230,6 @@ export async function replyTorBoxDownload(ctx: Context, dependencies: BotDepende
 	if (!found.torrent.files?.length) {
 		throw new UserFacingError('Nenhum arquivo disponível para este torrent no TorBox. Ele já terminou de baixar?');
 	}
-	const screen = torboxDetailScreen(dependencies, found.torrent);
+	const screen = torboxDownloadScreen(dependencies, found.torrent);
 	await ctx.reply(screen.text, { ...HTML_VIEW_OPTIONS, reply_markup: screen.keyboard });
 }

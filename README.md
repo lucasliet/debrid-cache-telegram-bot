@@ -13,9 +13,13 @@ com um único arquivo selecionado. Assim o Real-Debrid não empacota a seleção
 individualmente (por exemplo, para uma loja [Tinfoil](https://tinfoil.io/), que continua exibindo só as ROMs de
 Switch). O `/clean_nsw` também considera apenas as ROMs de Switch, não os `pkg`/`fpkg`.
 
-No TorBox, cada torrent ou magnet entra como **um pacote único** (`allow_zip=false`, sem expansão por arquivo),
-respeitando a preferência de seed da conta e aceitando conteúdo **fora do cache**. Quando o download termina (ou já
-está em cache), o bot lista os arquivos do pacote e gera o link temporário individual de cada `file_id` sob demanda.
+No TorBox, cada torrent ou magnet entra como **um pacote único** (`allow_zip=false` na criação, sem expansão em
+vários torrents), respeitando a preferência de seed da conta e aceitando conteúdo **fora do cache**. Quando o download
+termina (ou já está em cache) e o pacote tem vários arquivos, o bot pergunta como baixar: **Compactado** (um único ZIP
+do pacote inteiro, gerado sob demanda com `zip_link=true`) ou **Expandido** (links individuais de cada `file_id` sob
+demanda, úteis para Tinfoil ou para baixar só um arquivo). O `allow_zip=false` na criação só impede o TorBox de
+pré-compactar pacotes com 100+ arquivos no armazenamento, então o modo Expandido continua disponível mesmo quando se
+baixa em ZIP. No Real-Debrid, o download continua gerando os links diretos liberados de sempre.
 
 ## Funcionalidades
 
@@ -29,8 +33,8 @@ está em cache), o bot lista os arquivos do pacote e gera o link temporário ind
   item e preservando os resultados do provedor saudável quando o outro falha
 - Acompanhamento sob demanda no TorBox (botão **Atualizar**, com `bypass_cache=true`), incluindo a fila de espera
   (`getqueued`), cujos IDs ficam em namespace separado dos torrents ativos
-- Seleção de arquivos do TorBox paginada, gerando link direto temporário apenas para o arquivo escolhido — sem
-  nunca expor a chave da API
+- Download no TorBox com escolha entre **Compactado** (link ZIP único do pacote via `zip_link=true`) e **Expandido**
+  (seletor paginado de arquivos, gerando link temporário apenas do `file_id` escolhido) — sem expor a chave da API
 - Busca por nome em torrents e downloads, ignorando acentos, maiúsculas e separadores (`.`, `_`, `-`)
 - Listagens e resultados de busca paginados numa única mensagem, com botões de navegação (⏮ ◀️ ▶️ ⏭)
 - Cada item da lista tem sua linha de botões (Baixar, Stream, Deletar), numerada como o item; Deletar pede
@@ -53,7 +57,7 @@ está em cache), o bot lista os arquivos do pacote e gera o link temporário ind
 | `/status_torrent` | Todos | Lista os torrents (e a fila do TorBox), 10 por página |
 | `/status_download` | Só RD | Lista os downloads mais recentes, 10 por página |
 | `/incomplete` | Todos | Lista os torrents que ainda não terminaram (inclui a fila do TorBox) |
-| `/download <id>` | Todos | Links diretos de um torrent do RD; no TorBox, abre a escolha de arquivo |
+| `/download <id>` | Todos | Links diretos de um torrent do RD; no TorBox, oferece ZIP compactado ou escolha de arquivo |
 | `/stream <id>` | Só RD | Mostra os links de streaming de um download |
 | `/unrestrict <link>` | Só RD | Gera o link direto de um link de hoster |
 | `/delete_torrent <id>` | Todos | Remove um torrent (no TorBox, apaga o pacote inteiro) |
@@ -157,9 +161,11 @@ As dependências apontam para dentro: `bot` → `services` → `realdebrid` / `t
   (o bot sempre confere `success`, mesmo em HTTP 200).
 - Throttle de 250 ms entre requisições (240/min, abaixo do teto de 300/min do `createtorrent`) e retry com backoff
   apenas em **leituras** limitadas por HTTP 429; escritas nunca são repetidas automaticamente.
-- `createtorrent` envia `allow_zip=false` e `details=true`, sem sobrescrever `seed` (usa a configuração da conta).
-- `requestdl` recebe a chave no parâmetro `token` da query, conforme a API exige. O cliente rejeita redirecionamentos,
-  exige URL `https:` de retorno e bloqueia qualquer link ou erro que contenha a chave.
+- `createtorrent` envia `allow_zip=false` e `details=true`, sem sobrescrever `seed` (usa a configuração da conta); o
+  `allow_zip=false` apenas evita o pré-zip de pacotes com 100+ arquivos no armazenamento do TorBox.
+- `requestdl` recebe a chave no parâmetro `token` da query, conforme a API exige: com `file_id` gera link individual
+  (modo Expandido) e com `zip_link=true` (sem `file_id`) gera link ZIP do pacote inteiro sob demanda (modo Compactado).
+  O cliente rejeita redirecionamentos, exige URL `https:` de retorno e bloqueia qualquer link ou erro que contenha a chave.
 - Exclusões usam sempre ID explícito (`controltorrent` para ativos, `controlqueued` para a fila) — nunca `all`.
 
 ### Busca com Workers AI
