@@ -496,8 +496,11 @@ test('offers Compactado (ZIP) and Expandido when downloading a multi-file TorBox
 	await bot.pressButton('tbz:181305532', searchMessageId);
 	const zipReply = bot.texts().at(-1) ?? '';
 	assert.include(zipReply, 'ZIP');
-	assert.include(zipReply, 'https://cdn.torbox.example/181305532/pack.zip?expires=123');
-	assert.notInclude(zipReply, 'tb-key');
+	assert.include(
+		zipReply,
+		'<a href="https://cdn.torbox.example/181305532/pack.zip?token=tb-key&amp;expires=123">https://cdn.torbox.example/181305532/pack.zip?expires=123</a>',
+	);
+	assert.strictEqual(zipReply.match(/tb-key/g)?.length, 1, 'the token must appear only inside the clickable href, never in visible text');
 	assert.isTrue(bot.telegramCalls.at(-1)?.method === 'answerCallbackQuery');
 
 	const zipRequests = bot.torbox.requestsTo('GET', '/torrents/requestdl');
@@ -550,8 +553,12 @@ test('offers ZIP link in expanded detail screen and blocks zip_link before the t
 	await bot.pressButton('tbf:x:1:20:1', menuMessageId);
 	assert.include(bot.buttons(), '🗜️ Compactado (ZIP)=tbz:20');
 	await bot.pressButton('tbz:20', menuMessageId);
-	assert.include(bot.texts().at(-1) ?? '', 'https://cdn.torbox.example/20/pack.zip?expires=123');
-	assert.notInclude(bot.texts().at(-1) ?? '', 'tb-key');
+	const zipReply = bot.texts().at(-1) ?? '';
+	assert.include(
+		zipReply,
+		'<a href="https://cdn.torbox.example/20/pack.zip?token=tb-key&amp;expires=123">https://cdn.torbox.example/20/pack.zip?expires=123</a>',
+	);
+	assert.strictEqual(zipReply.match(/tb-key/g)?.length, 1, 'the token must appear only inside the clickable href, never in visible text');
 });
 
 test('rejects tbz: buttons on Real-Debrid-only installs without calling TorBox', async () => {

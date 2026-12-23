@@ -5,7 +5,7 @@ import { toUnifiedTorrent } from '@/realdebrid/model.ts';
 import type { RealDebridClient } from '@/realdebrid/RealDebridClient.ts';
 import type { Download, UnrestrictedLink } from '@/realdebrid/types.ts';
 import { queuedToUnifiedTorrent, toUnifiedTorrent as torboxToUnified } from '@/torbox/model.ts';
-import type { TorBoxClient, TorBoxQueuedTorrent, TorBoxTorrent } from '@/torbox/TorBoxClient.ts';
+import type { TorBoxClient, TorBoxDownloadLink, TorBoxQueuedTorrent, TorBoxTorrent } from '@/torbox/TorBoxClient.ts';
 
 export type TorBoxEntry = { readonly kind: 'active'; readonly torrent: TorBoxTorrent } | { readonly kind: 'queued'; readonly entry: TorBoxQueuedTorrent };
 
@@ -244,13 +244,13 @@ export class LibraryService {
 	}
 
 	/** Generate the temporary CDN link for a single file of a TorBox torrent. */
-	async getTorBoxFileLink(torrentId: string, fileId: number): Promise<string> {
+	async getTorBoxFileLink(torrentId: string, fileId: number): Promise<TorBoxDownloadLink> {
 		if (!this.torbox) throw new UserFacingError('O TorBox não está configurado neste bot.');
 		return this.torbox.link(torrentId, fileId);
 	}
 
 	/** Generate the temporary CDN link for the whole TorBox torrent packaged on demand as a single ZIP. */
-	async getTorBoxZipLink(torrentId: string): Promise<string> {
+	async getTorBoxZipLink(torrentId: string): Promise<TorBoxDownloadLink> {
 		if (!this.torbox) throw new UserFacingError('O TorBox não está configurado neste bot.');
 		return this.torbox.zipLink(torrentId);
 	}

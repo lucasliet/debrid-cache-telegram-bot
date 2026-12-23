@@ -68,6 +68,14 @@ export interface TorBoxCreation {
 	details?: TorBoxTorrent | null;
 }
 
+/** A validated download URL and its credential-free twin for visible message text. */
+export interface TorBoxDownloadLink {
+	/** Full HTTPS URL exactly as returned by TorBox; the CDN requires the API key in the query for zip downloads. */
+	href: string;
+	/** Same URL without query parameters embedding the API key; safe as the link's visible text. */
+	label: string;
+}
+
 export interface TorBoxClientOptions {
 	/** API key, sent as `Authorization: Bearer` (and as `token` only on `requestdl`). */
 	token: string;
@@ -194,10 +202,11 @@ function isSafeDownloadLink(payload: unknown, token: string): payload is string 
 }
 
 /**
- * Remove query parameters whose value embeds the API key (TorBox zip links include it).
- * Returns the sanitized HTTPS URL, or undefined when the key cannot be stripped safely.
+ * Build a deliverable link from a `requestdl` payload embedding the API key.
+ * The `href` keeps the original HTTPS URL (the CDN requires the key for zip downloads);
+ * the `label` strips query parameters embedding the key so the visible text never exposes it.
  */
-function sanitizeDownloadLink(payload: unknown, token: string): string | undefined {
+function withCredentialFreeLabel(payload: unknown, token: string): TorBoxDownloadLink | undefined {
 	if (typeof payload !== 'string') return undefined;
 	let parsed: URL;
 	try {
@@ -209,8 +218,8 @@ function sanitizeDownloadLink(payload: unknown, token: string): string | undefin
 	for (const key of [...parsed.searchParams.keys()]) {
 		if (parsed.searchParams.getAll(key).some((value) => value.includes(token))) parsed.searchParams.delete(key);
 	}
-	const sanitized = parsed.toString();
-	return isSafeDownloadLink(sanitized, token) ? sanitized : undefined;
+	const label = parsed.toString();
+	return isSafeDownloadLink(label, token) ? { href: payload, label } : undefined;
 }
 
 /**
@@ -334,30 +343,30 @@ export class TorBoxClient {
 	}
 
 	/**
-	 * Return only the temporary HTTPS CDN URL for a single file (`file_id=0` is valid).
-	 * The API key travels in the query string of this endpoint; it is never exposed in errors or the returned link.
+	 * Return the temporary CDN link for a single file (`file_id=0` is valid).
+	 * The API key travels in the query string of this endpoint; it is never exposed in errors or in the link's label.
 	 */
-	async link(torrent: number | string, file: number): Promise<string> {
+	async link(torrent: number | string, file: number): Promise<TorBoxDownloadLink> {
 		if (!Number.isSafeInteger(file) || file < 0) throw new UserFacingError('TorBox: ID de arquivo inválido.');
 		return this.requestLink({ torrent_id: torboxId(torrent), file_id: file });
 	}
 
 	/**
-	 * Return the temporary HTTPS CDN URL of the whole torrent packaged on demand as a single ZIP (`zip_link=true`).
+	 * Return the temporary CDN link of the whole torrent packaged on demand as a single ZIP (`zip_link=true`).
 	 * Omits `file_id` so TorBox never resolves a single file instead of the archive.
 	 */
-	async zipLink(torrent: number | string): Promise<string> {
+	async zipLink(torrent: number | string): Promise<TorBoxDownloadLink> {
 		return this.requestLink({ torrent_id: torboxId(torrent), zip_link: 'true' });
 	}
 
-	private async requestLink(query: Record<string, string | number>): Promise<string> {
+	private async requestLink(query: Record<string, string | number>): Promise<TorBoxDownloadLink> {
 		const url = await this.request<string>('GET', '/torrents/requestdl', {
 			query: { ...query, token: this.token },
 		});
-		if (isSafeDownloadLink(url, this.token)) return url;
-		const sanitized = sanitizeDownloadLink(url, this.token);
-		if (!sanitized) throw new UserFacingError('TorBox: link de download inválido.');
-		return sanitized;
+		if (isSafeDownloadLink(url, this.token)) return { href: url, label: url };
+		const link = withCredentialFreeLabel(url, this.token);
+		if (!link) throw new UserFacingError('TorBox: link de download inválido.');
+		return link;
 	}
 
 	private async request<T>(

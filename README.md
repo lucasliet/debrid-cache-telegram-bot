@@ -165,8 +165,9 @@ As dependências apontam para dentro: `bot` → `services` → `realdebrid` / `t
   `allow_zip=false` apenas evita o pré-zip de pacotes com 100+ arquivos no armazenamento do TorBox.
 - `requestdl` recebe a chave no parâmetro `token` da query, conforme a API exige: com `file_id` gera link individual
   (modo Expandido) e com `zip_link=true` (sem `file_id`) gera link ZIP do pacote inteiro sob demanda (modo Compactado).
-  O cliente rejeita redirecionamentos, exige URL `https:` de retorno, remove da query dos links de ZIP os parâmetros
-  que embutem a chave (o CDN do TorBox a inclui) e bloqueia qualquer link ou erro que ainda contenha a chave.
+  O cliente rejeita redirecionamentos e exige URL `https:` de retorno. Como o CDN exige a chave na query dos links de
+  ZIP, a mensagem usa um link clicável cujo `href` é a URL original completa, enquanto o texto visível mostra a mesma
+  URL sem os parâmetros que embutem a chave; links sem uma versão de texto livre da chave são recusados.
 - Exclusões usam sempre ID explícito (`controltorrent` para ativos, `controlqueued` para a fila) — nunca `all`.
 
 ### Busca com Workers AI

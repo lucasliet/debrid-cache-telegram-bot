@@ -138,7 +138,8 @@ export class FakeTorBox {
 				if (!item) return failure(404, 'ITEM_NOT_FOUND');
 				if (query.get('zip_link') === 'true') {
 					if (!item.files?.length) return failure(404, 'ITEM_NOT_FOUND');
-					return ok(`https://cdn.torbox.example/${item.id}/pack.zip?expires=123`);
+					// The real CDN requires the API key in the zip URL's query, unlike single-file links.
+					return ok(`https://cdn.torbox.example/${item.id}/pack.zip?token=${token}&expires=123`);
 				}
 				const fileId = Number(query.get('file_id'));
 				if (!item.files?.some((file) => file.id === fileId)) return failure(404, 'ITEM_NOT_FOUND');

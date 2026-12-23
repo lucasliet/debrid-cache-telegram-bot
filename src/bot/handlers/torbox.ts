@@ -2,7 +2,7 @@ import { Composer, type Context, InlineKeyboard } from 'grammy';
 import type { BotDependencies } from '@/bot/createBot.ts';
 import { type Location, pageData } from '@/bot/listingModel.ts';
 import { answerSilently } from '@/bot/messaging.ts';
-import { bold, escapeHtml, truncate } from '@/bot/views/html.ts';
+import { bold, escapeHtml, link, truncate } from '@/bot/views/html.ts';
 import { torboxFileCard, torboxZipCard, torrentCard } from '@/bot/views/library.ts';
 import { type ProviderRef, parseRef } from '@/providers/model.ts';
 import { isTorBoxReady, queuedToUnifiedTorrent, toUnifiedTorrent } from '@/torbox/model.ts';
@@ -176,9 +176,9 @@ export function torboxHandlers(dependencies: BotDependencies): Composer<Context>
 		const torrent = await dependencies.library.getTorBoxTorrent(ref.id, { bypassCache: true });
 		const file = torrent.files?.find((candidate) => candidate.id === fileId);
 		if (!file) throw new UserFacingError('Este arquivo não existe mais neste torrent do TorBox. Toque em Atualizar.');
-		const url = await dependencies.library.getTorBoxFileLink(ref.id, fileId);
+		const fileLink = await dependencies.library.getTorBoxFileLink(ref.id, fileId);
 		await ctx.reply(
-			`${torboxFileCard(file, undefined, 600)}\n${escapeHtml(url)}\n\n🔗 Link temporário do TorBox (válido por algumas horas para iniciar o download).`,
+			`${torboxFileCard(file, undefined, 600)}\n${link(fileLink.label, fileLink.href)}\n\n🔗 Link temporário do TorBox (válido por algumas horas para iniciar o download).`,
 			HTML_VIEW_OPTIONS,
 		);
 		await ctx.answerCallbackQuery({ text: '✅ Link gerado!' });
@@ -190,9 +190,9 @@ export function torboxHandlers(dependencies: BotDependencies): Composer<Context>
 		const ref = requireTorBoxRef('tb', match[1], dependencies);
 		const torrent = await dependencies.library.getTorBoxTorrent(ref.id, { bypassCache: true });
 		if (!isTorBoxReady(torrent)) throw new UserFacingError('Este torrent ainda não terminou de baixar no TorBox. Aguarde ficar pronto e tente novamente.');
-		const url = await dependencies.library.getTorBoxZipLink(ref.id);
+		const zipLink = await dependencies.library.getTorBoxZipLink(ref.id);
 		await ctx.reply(
-			`${torboxZipCard(torrent)}\n${escapeHtml(url)}\n\n🔗 Link temporário do TorBox (válido por algumas horas para iniciar o download).`,
+			`${torboxZipCard(torrent)}\n${link(zipLink.label, zipLink.href)}\n\n🔗 Link temporário do TorBox (válido por algumas horas para iniciar o download).`,
 			HTML_VIEW_OPTIONS,
 		);
 		await answerSilently(ctx, '✅ Link ZIP gerado!');

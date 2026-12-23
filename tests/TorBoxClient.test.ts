@@ -98,9 +98,9 @@ test('requests a single file link with file_id=0 using query token and no bearer
 	const api = new FakeTorBox();
 	api.seedTorrent({ id: 9, name: 'single', files: [{ id: 0, name: 'single.iso', size: 1024 }] });
 
-	const link = await clientFor(api.fetch).link(9, 0);
+	const result = await clientFor(api.fetch).link(9, 0);
 
-	assert.strictEqual(link, 'https://cdn.torbox.example/9/0?expires=123');
+	assert.deepStrictEqual(result, { href: 'https://cdn.torbox.example/9/0?expires=123', label: 'https://cdn.torbox.example/9/0?expires=123' });
 	const [request] = api.requestsTo('GET', '/torrents/requestdl');
 	assert.isNull(request.headers.get('Authorization'));
 	assert.strictEqual(request.query.get('file_id'), '0');
@@ -119,9 +119,10 @@ test('requests a whole-torrent zip link with zip_link=true and without file_id',
 		],
 	});
 
-	const link = await clientFor(api.fetch).zipLink(9);
+	const result = await clientFor(api.fetch).zipLink(9);
 
-	assert.strictEqual(link, 'https://cdn.torbox.example/9/pack.zip?expires=123');
+	assert.strictEqual(result.href, 'https://cdn.torbox.example/9/pack.zip?token=fake-key&expires=123');
+	assert.strictEqual(result.label, 'https://cdn.torbox.example/9/pack.zip?expires=123');
 	const [request] = api.requestsTo('GET', '/torrents/requestdl');
 	assert.isNull(request.headers.get('Authorization'));
 	assert.strictEqual(request.query.get('zip_link'), 'true');
@@ -130,12 +131,13 @@ test('requests a whole-torrent zip link with zip_link=true and without file_id',
 	assert.strictEqual(request.query.get('token'), 'fake-key');
 });
 
-test('strips query parameters embedding the API key from download links before delivering them', async () => {
+test('keeps the original URL in href and exposes a credential-free label for visible text', async () => {
 	const cdnZip = 'https://store-088.wnam.tb-cdn.io/pack.zip?token=fake-key&expires=123';
 	for (const call of [(client: TorBoxClient) => client.link(1, 0), (client: TorBoxClient) => client.zipLink(1)]) {
-		const link = await call(clientFor(async () => Response.json({ success: true, data: cdnZip })));
-		assert.strictEqual(link, 'https://store-088.wnam.tb-cdn.io/pack.zip?expires=123');
-		assert.notInclude(link, 'fake-key');
+		const result = await call(clientFor(async () => Response.json({ success: true, data: cdnZip })));
+		assert.strictEqual(result.href, cdnZip);
+		assert.strictEqual(result.label, 'https://store-088.wnam.tb-cdn.io/pack.zip?expires=123');
+		assert.notInclude(result.label, 'fake-key');
 	}
 });
 
