@@ -328,16 +328,9 @@ function isLegacyDeleteConfirmation(ctx: Context): boolean {
 export async function replyEntries(
 	ctx: Context,
 	title: string,
-	entries: readonly Extract<Entry, { type: 'torrent' }>[],
-	multipleProviders?: boolean,
-): Promise<void>;
-export async function replyEntries(
-	ctx: Context,
-	title: string,
-	entries: readonly Extract<Entry, { type: 'download' }>[],
-	multipleProviders?: boolean,
-): Promise<void>;
-export async function replyEntries(ctx: Context, title: string, entries: readonly Entry[], multipleProviders = false): Promise<void> {
+	entries: readonly Extract<Entry, { type: 'torrent' }>[] | readonly Extract<Entry, { type: 'download' }>[],
+	multipleProviders = false,
+): Promise<void> {
 	const visible = entries.slice(0, LISTING_PAGE_SIZE);
 	const keyboard = new InlineKeyboard();
 	const kind = visible[0]?.type === 'download' ? 'd' : 't';

@@ -7,7 +7,7 @@ import { UserFacingError } from '@/util/UserFacingError.ts';
 const BLOCK_SEPARATOR = '\n\n';
 
 /** Telegram allows about one message per second per chat; see https://core.telegram.org/bots/faq#broadcasting-to-users */
-const DELAY_BETWEEN_MESSAGES_MS = 1100;
+export const DELAY_BETWEEN_MESSAGES_MS = 1100;
 
 const HTML_OPTIONS = { parse_mode: 'HTML', link_preview_options: { is_disabled: true } } as const;
 
