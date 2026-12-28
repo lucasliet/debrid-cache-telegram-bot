@@ -44,7 +44,7 @@ test('asks one yes/no question per entry, following the decision model API', asy
 	assert.strictEqual(calls[0].inputs.model, 'clef');
 	assert.include(calls[0].inputs.state, 'Request: filme do nolan');
 	assert.include(calls[0].inputs.state, 'answer whether the request refers to that entry');
-	assert.include(calls[0].inputs.state, 'Evaluate each question independently');
+	assert.notInclude(calls[0].inputs.state, 'Evaluate each question independently');
 	assert.deepStrictEqual(calls[0].inputs.questions, {
 		e0: { type: 'noul', instructions: 'Barbie.2023' },
 		e1: { type: 'noul', instructions: 'Oppenheimer.2023 1080p' },
@@ -65,7 +65,7 @@ test('suggests every entry at or above the threshold, most probable first', asyn
 	assert.deepStrictEqual(await assistantFor(ai, 0.99).suggest('x', names), []);
 });
 
-test('shares probabilities across copies and preserves candidate order among equally scored entries', async () => {
+test('shares probabilities across copies with sequential question ids and preserves order', async () => {
 	const { ai, calls } = fakeDecisionModel(() => 0.9);
 	const names = ['Same.Title', 'Another.Title', ...Array.from({ length: 63 }, (_, index) => `Title.${index}`), 'Same.Title'];
 
@@ -73,6 +73,11 @@ test('shares probabilities across copies and preserves candidate order among equ
 		await assistantFor(ai).suggest('x', names),
 		names.map((_, index) => index),
 	);
+	assert.deepStrictEqual(
+		Object.keys(calls[0].inputs.questions),
+		Array.from({ length: 64 }, (_, index) => `e${index}`),
+	);
+	assert.deepStrictEqual(Object.keys(calls[1].inputs.questions), ['e0']);
 	const questions = calls.flatMap(({ inputs }) => Object.values(inputs.questions));
 	assert.lengthOf(questions, 65);
 	assert.lengthOf(

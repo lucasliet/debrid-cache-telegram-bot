@@ -39,7 +39,6 @@ const GUIDANCE = [
 	'The request may be in any language and may describe the content instead of naming it',
 	'(a translated or abbreviated title, a franchise, a director, a typo).',
 	'Each question names one library entry: answer whether the request refers to that entry.',
-	'Evaluate each question independently. Several different entries may match the same request.',
 ].join(' ');
 
 export interface LibrarySearchAssistantOptions {
@@ -105,13 +104,14 @@ export class LibrarySearchAssistant {
 		if (answered.length === 0) throw failures[0]?.reason ?? new Error('Workers AI request failed without a reason');
 		if (answered.length < outcomes.length) console.warn(`[AI] ${failures.length} of ${outcomes.length} requests failed`);
 
-		const ranked = answered
-			.flatMap((outcome) => [...outcome.value])
-			.filter(([, probability]) => probability >= this.options.minProbability)
-			.sort(([first, a], [second, b]) => b - a || first - second);
+		const scores = answered.flatMap((outcome) => [...outcome.value]);
+		const topProbability = scores.reduce<number | undefined>((max, [, probability]) => (max === undefined || probability > max ? probability : max), undefined);
+		const ranked = scores.filter(([, probability]) => probability >= this.options.minProbability).sort(([first, a], [second, b]) => b - a || first - second);
 
 		// Logged without the query or the names, to tune the threshold from real usage.
-		console.log(`[AI] ${ranked.length} of ${considered.length} entries suggested (top probability ${ranked[0]?.[1].toFixed(2) ?? 'n/a'})`);
+		console.log(
+			`[AI] ${ranked.length} of ${considered.length} entries suggested (${scores.length} scored, top probability ${topProbability?.toFixed(2) ?? 'n/a'})`,
+		);
 		return ranked.map(([position]) => position);
 	}
 
@@ -121,7 +121,7 @@ export class LibrarySearchAssistant {
 	 */
 	private async evaluate(query: string, candidates: readonly Candidate[]): Promise<Map<number, number>> {
 		const questions = Object.fromEntries(
-			candidates.map(({ name, positions }): [string, DecisionQuestion] => [questionId(positions[0]), { type: 'noul', instructions: describe(name) }]),
+			candidates.map(({ name }, index): [string, DecisionQuestion] => [questionId(index), { type: 'noul', instructions: describe(name) }]),
 		);
 
 		const output = await this.ai.run(this.options.model, {
@@ -134,8 +134,8 @@ export class LibrarySearchAssistant {
 		const { answers } = output;
 
 		const probabilities = new Map<number, number>();
-		for (const { positions } of candidates) {
-			const answer = answers[questionId(positions[0])];
+		for (const [index, { positions }] of candidates.entries()) {
+			const answer = answers[questionId(index)];
 			if (!isRecord(answer)) continue;
 			const { noul } = answer;
 			if (typeof noul !== 'number' || !Number.isFinite(noul)) continue;
