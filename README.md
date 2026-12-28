@@ -176,9 +176,10 @@ A busca continua literal e determinística (renderizando a primeira página sem 
 não encontra nada em **nenhum** provedor e todas as leituras tiveram sucesso o bot consulta o
 [Clef](https://developers.cloudflare.com/workers-ai/models/clef/), um modelo de decisão: em vez de gerar texto,
 ele responde perguntas tipadas com probabilidades. Até 192 candidatos — os torrents mais recentes das bibliotecas
-combinadas, completados pelos downloads mais recentes do Real-Debrid nas vagas restantes — viram uma pergunta
-sim/não ("a consulta se refere a este item?"), em até 3 requisições de 64 perguntas, e são sugeridos os itens com
-probabilidade igual ou acima do limiar, no máximo 10, do mais provável para o menos.
+combinadas, completados pelos downloads mais recentes do Real-Debrid nas vagas restantes — são avaliados em até
+3 requisições de 64 perguntas sim/não. Cada nome distinto é avaliado uma vez, e a pontuação vale para todas as
+cópias com esse nome. Todos os itens avaliados com probabilidade igual ou acima do limiar são sugeridos, do
+mais provável para o menos em cada categoria, em mensagens de até 10 itens.
 
 - Não há texto livre para interpretar: vários itens podem corresponder ao mesmo tempo e "nada corresponde" é
   simplesmente nenhuma probabilidade acima do limiar

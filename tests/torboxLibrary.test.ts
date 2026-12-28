@@ -367,6 +367,31 @@ test('searches both libraries literally and uses AI across both only when every 
 	assert.include(bot.texts().at(-1) ?? '', 'Não foi possível consultar TorBox');
 });
 
+test('suggests matching copies from both providers using a single model answer for their title', async () => {
+	const calls: DecisionInputs[] = [];
+	const ai: DecisionModelRunner = {
+		run: (_model, inputs) => {
+			calls.push(inputs);
+			const match = Object.entries(inputs.questions).find(([, question]) => question.instructions === 'Donkey Kong Bananza');
+			return Promise.resolve({ answers: match ? { [match[0]]: { noul: 0.91 } } : {} });
+		},
+	};
+	const bot = await startBot({ config: BOTH, ai });
+	bot.realDebrid.seedTorrent({ id: 'RD1', filename: 'Donkey Kong Bananza' });
+	bot.torbox.seedTorrent({ id: 3, name: 'Donkey Kong Bananza' });
+
+	await bot.sendText('Monkey');
+
+	assert.lengthOf(calls, 1);
+	assert.lengthOf(Object.keys(calls[0].questions), 1);
+	assert.include(bot.texts()[1], 'Torrents sugeridos (2)');
+	assert.include(bot.texts()[1], 'rd:RD1');
+	assert.include(bot.texts()[1], 'tb:3');
+	const actions = bot.buttons().join('\n');
+	assert.include(actions, '=x:rm:t:1:rd:RD1');
+	assert.include(actions, '=x:rm:t:1:tb:3');
+});
+
 test('a literal search renders the first page from the fetched results without querying providers twice', async () => {
 	const bot = await startBot({ config: BOTH });
 	for (let index = 0; index < 12; index++) bot.realDebrid.seedTorrent({ id: `Z${index}`, filename: `Zelda ${index}` });

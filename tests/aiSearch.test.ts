@@ -44,21 +44,41 @@ test('asks one yes/no question per entry, following the decision model API', asy
 	assert.strictEqual(calls[0].inputs.model, 'clef');
 	assert.include(calls[0].inputs.state, 'Request: filme do nolan');
 	assert.include(calls[0].inputs.state, 'answer whether the request refers to that entry');
+	assert.include(calls[0].inputs.state, 'Evaluate each question independently');
 	assert.deepStrictEqual(calls[0].inputs.questions, {
 		e0: { type: 'noul', instructions: 'Barbie.2023' },
 		e1: { type: 'noul', instructions: 'Oppenheimer.2023 1080p' },
 	});
 });
 
-test('suggests every entry at or above the threshold, most probable first, capped at ten', async () => {
+test('suggests every entry at or above the threshold, most probable first', async () => {
 	const { ai } = fakeDecisionModel((entry) => Number(entry.split(' ')[1]) / 100);
 	const names = Array.from({ length: 30 }, (_, index) => `p ${40 + index * 2}`);
 
 	const positions = await assistantFor(ai).suggest('x', names);
 
-	assert.deepStrictEqual(positions, [29, 28, 27, 26, 25, 24, 23, 22, 21, 20]);
+	assert.deepStrictEqual(
+		positions,
+		Array.from({ length: 25 }, (_, index) => 29 - index),
+	);
 	assert.deepStrictEqual(await assistantFor(ai, 0.97).suggest('x', names), [29]);
 	assert.deepStrictEqual(await assistantFor(ai, 0.99).suggest('x', names), []);
+});
+
+test('shares probabilities across copies and preserves candidate order among equally scored entries', async () => {
+	const { ai, calls } = fakeDecisionModel(() => 0.9);
+	const names = ['Same.Title', 'Another.Title', ...Array.from({ length: 63 }, (_, index) => `Title.${index}`), 'Same.Title'];
+
+	assert.deepStrictEqual(
+		await assistantFor(ai).suggest('x', names),
+		names.map((_, index) => index),
+	);
+	const questions = calls.flatMap(({ inputs }) => Object.values(inputs.questions));
+	assert.lengthOf(questions, 65);
+	assert.lengthOf(
+		questions.filter(({ instructions }) => instructions === 'Same.Title'),
+		1,
+	);
 });
 
 test('splits the candidates into requests of 64 questions and never exceeds the cap', async () => {
@@ -142,6 +162,25 @@ test('maps suggestions correctly when torrents alone fill the candidate list', a
 	assert.notInclude(JSON.stringify(calls), 'Download.left.out');
 	assert.include(bot.texts()[1], `Torrent.${MAX_CANDIDATES - 1}`);
 	assert.strictEqual(bot.texts().length, 2);
+});
+
+test('delivers suggestions beyond the first message with actions for the remaining entries', async () => {
+	const { ai } = fakeDecisionModel((entry) => Number(entry.split('.')[1]) / 100);
+	const bot = await startBot({ ai });
+	for (let score = 49; score <= 60; score++) bot.realDebrid.seedTorrent({ id: `T${score}`, filename: `Release.${score}` });
+
+	await bot.sendText('uma descrição qualquer');
+
+	const [, first, remaining] = bot.texts();
+	assert.lengthOf(bot.texts(), 3);
+	assert.include(first, 'Torrents sugeridos (10)');
+	assert.include(first, 'Release.60');
+	assert.include(first, 'Release.51');
+	assert.notInclude(first, 'Release.50');
+	assert.include(remaining, 'Torrents sugeridos (1)');
+	assert.include(remaining, 'Release.50');
+	assert.notInclude(remaining, 'Release.49');
+	assert.include(bot.buttons(), '🗑️ Deletar=x:rm:t:1:T50');
 });
 
 test('falls back to "no results" when the AI fails or finds nothing', async () => {

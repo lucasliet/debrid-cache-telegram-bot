@@ -25,14 +25,13 @@ export interface DecisionModelRunner {
 /** Questions a decision model accepts per request. */
 const QUESTIONS_PER_REQUEST = 64;
 
-/** Entries offered to the model per search (three requests); newer entries come first and the rest is left out. */
+/** Entries considered per search; newer entries come first, with at most three requests. */
 export const MAX_CANDIDATES = 3 * QUESTIONS_PER_REQUEST;
-
-/** Suggestions returned at most. */
-const MAX_SUGGESTIONS = 10;
 
 /** Longest name sent to the model; release names carry their meaningful part at the start. */
 const MAX_NAME_LENGTH = 80;
+
+type Candidate = { name: string; positions: number[] };
 
 const GUIDANCE = [
 	'A user is searching their personal media library.',
@@ -40,6 +39,7 @@ const GUIDANCE = [
 	'The request may be in any language and may describe the content instead of naming it',
 	'(a translated or abbreviated title, a franchise, a director, a typo).',
 	'Each question names one library entry: answer whether the request refers to that entry.',
+	'Evaluate each question independently. Several different entries may match the same request.',
 ].join(' ');
 
 export interface LibrarySearchAssistantOptions {
@@ -53,8 +53,8 @@ export interface LibrarySearchAssistantOptions {
  * Uses a Workers AI decision model to find library entries a literal search cannot reach,
  * such as "aquele filme do Nolan sobre a bomba" for `Oppenheimer.2023.2160p.UHD.BluRay.x265`.
  *
- * A decision model answers typed questions with probabilities instead of generating text, so each candidate
- * becomes one yes/no question. The question itself is stated once, in the state; each question carries only
+ * A decision model answers typed questions with probabilities instead of generating text, so each distinct
+ * candidate name becomes one yes/no question. The question itself is stated once, in the state; each question carries only
  * the entry name, so the fixed wording is not paid for 192 times. There is no free-form output to parse,
  * several entries can match at once, and "nothing matches" is simply every probability below the threshold.
  */
@@ -81,12 +81,21 @@ export class LibrarySearchAssistant {
 	 * @throws When no request to the model succeeds
 	 */
 	async suggest(query: string, names: readonly string[]): Promise<number[]> {
-		const candidates = names.slice(0, MAX_CANDIDATES);
+		const considered = names.slice(0, MAX_CANDIDATES);
+		const byName = new Map<string, Candidate>();
+		for (const [position, name] of considered.entries()) {
+			// Group full names before shortening them for the model, which can hide distinguishing suffixes.
+			const normalized = name.replace(/\s+/g, ' ').trim();
+			const candidate = byName.get(normalized);
+			if (candidate) candidate.positions.push(position);
+			else byName.set(normalized, { name: normalized, positions: [position] });
+		}
+		const candidates = [...byName.values()];
 		if (candidates.length === 0) return [];
 
 		const batches: Promise<Map<number, number>>[] = [];
 		for (let start = 0; start < candidates.length; start += QUESTIONS_PER_REQUEST) {
-			batches.push(this.evaluate(query, candidates.slice(start, start + QUESTIONS_PER_REQUEST), start));
+			batches.push(this.evaluate(query, candidates.slice(start, start + QUESTIONS_PER_REQUEST)));
 		}
 
 		const outcomes = await Promise.allSettled(batches);
@@ -99,22 +108,20 @@ export class LibrarySearchAssistant {
 		const ranked = answered
 			.flatMap((outcome) => [...outcome.value])
 			.filter(([, probability]) => probability >= this.options.minProbability)
-			.sort(([, a], [, b]) => b - a)
-			.slice(0, MAX_SUGGESTIONS);
+			.sort(([first, a], [second, b]) => b - a || first - second);
 
 		// Logged without the query or the names, to tune the threshold from real usage.
-		console.log(`[AI] ${ranked.length} of ${candidates.length} entries suggested (top probability ${ranked[0]?.[1].toFixed(2) ?? 'n/a'})`);
+		console.log(`[AI] ${ranked.length} of ${considered.length} entries suggested (top probability ${ranked[0]?.[1].toFixed(2) ?? 'n/a'})`);
 		return ranked.map(([position]) => position);
 	}
 
 	/**
 	 * Ask one request's worth of questions.
-	 * @param offset - Position of the first name of this batch in the candidate list
 	 * @returns Probability that the request refers to each entry, by position
 	 */
-	private async evaluate(query: string, names: readonly string[], offset: number): Promise<Map<number, number>> {
+	private async evaluate(query: string, candidates: readonly Candidate[]): Promise<Map<number, number>> {
 		const questions = Object.fromEntries(
-			names.map((name, index): [string, DecisionQuestion] => [questionId(offset + index), { type: 'noul', instructions: describe(name) }]),
+			candidates.map(({ name, positions }): [string, DecisionQuestion] => [questionId(positions[0]), { type: 'noul', instructions: describe(name) }]),
 		);
 
 		const output = await this.ai.run(this.options.model, {
@@ -127,11 +134,12 @@ export class LibrarySearchAssistant {
 		const { answers } = output;
 
 		const probabilities = new Map<number, number>();
-		for (const index of names.keys()) {
-			const answer = answers[questionId(offset + index)];
+		for (const { positions } of candidates) {
+			const answer = answers[questionId(positions[0])];
 			if (!isRecord(answer)) continue;
 			const { noul } = answer;
-			if (typeof noul === 'number' && Number.isFinite(noul)) probabilities.set(offset + index, noul);
+			if (typeof noul !== 'number' || !Number.isFinite(noul)) continue;
+			for (const position of positions) probabilities.set(position, noul);
 		}
 		return probabilities;
 	}
@@ -147,5 +155,5 @@ function questionId(position: number): string {
 
 function describe(name: string): string {
 	// By code point: slicing UTF-16 units could leave half an emoji, which is not valid text to send.
-	return Array.from(name.replace(/\s+/g, ' ')).slice(0, MAX_NAME_LENGTH).join('');
+	return Array.from(name).slice(0, MAX_NAME_LENGTH).join('');
 }

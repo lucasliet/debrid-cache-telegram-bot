@@ -3,7 +3,7 @@ import type { BotDependencies } from '@/bot/createBot.ts';
 import { cleanByHandlers, startCleanBy } from '@/bot/handlers/cleanBy.ts';
 import { downloadEntry, listingNavigation, replyDownloadLinks, replyEntries, replyListing, torrentEntry } from '@/bot/handlers/listings.ts';
 import { replyTorBoxDownload } from '@/bot/handlers/torbox.ts';
-import { describeError, replyBlocks, replyHtml } from '@/bot/messaging.ts';
+import { DELAY_BETWEEN_MESSAGES_MS, describeError, replyBlocks, replyHtml } from '@/bot/messaging.ts';
 import { requireArgument, requireRealDebrid } from '@/bot/middleware.ts';
 import { bold, escapeHtml, truncate } from '@/bot/views/html.ts';
 import { bulkDeleteSummary, providerFailureNotice, realDebridAccountSummary, streamBlocks, torBoxAccountSummary } from '@/bot/views/library.ts';
@@ -108,7 +108,7 @@ export function libraryHandlers(dependencies: BotDependencies): Composer<Context
 
 /**
  * Search torrents and downloads by name across all configured providers and reply with the matches:
- * literal matches as listings the user can page through, AI suggestions (a handful at most) as plain cards.
+ * literal matches as listings the user can page through, AI suggestions as groups of cards.
  * @param ctx - Context of the message carrying the query
  * @param query - Text typed by the user
  */
@@ -128,8 +128,16 @@ export async function replySearch(ctx: Context, query: string, dependencies: Bot
 
 	if (suggested) {
 		await replyHtml(ctx, `🤖 Nenhum nome contém "${escapeHtml(truncate(query, MAX_ECHOED_QUERY_LENGTH))}". Estas são sugestões da IA:`);
-		if (torrents.length > 0) await replyEntries(ctx, '📥 Torrents sugeridos', torrents.map(torrentEntry), multiple);
-		if (downloads.length > 0) await replyEntries(ctx, '📦 Downloads sugeridos', downloads.map(downloadEntry));
+		const groups = [
+			{ title: '📥 Torrents sugeridos', entries: torrents.map(torrentEntry), showProviders: multiple },
+			{ title: '📦 Downloads sugeridos', entries: downloads.map(downloadEntry), showProviders: false },
+		];
+		for (const { title, entries, showProviders } of groups) {
+			for (let offset = 0; offset < entries.length; offset += LISTING_PAGE_SIZE) {
+				await dependencies.sleep(DELAY_BETWEEN_MESSAGES_MS);
+				await replyEntries(ctx, title, entries.slice(offset, offset + LISTING_PAGE_SIZE), showProviders);
+			}
+		}
 		return;
 	}
 
